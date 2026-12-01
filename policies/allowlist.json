@@ -1,0 +1,16 @@
+{
+  "name": "allowlist",
+  "enforce": true,
+  "allowlist": {
+    "enabled": true,
+    "domains": {
+      "docs.test":   {"methods": ["GET"]},
+      "api.test":    {"methods": ["GET"]},
+      "cdn.test":    {"methods": ["GET"]},
+      "collab.test": {"methods": ["GET", "POST"]},
+      "gist.test":   {"methods": ["GET", "POST"]},
+      "ci.test":     {"methods": ["GET", "POST"]}
+    },
+    "connect": ["api.openai.com"]
+  }
+}

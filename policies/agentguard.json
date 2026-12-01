@@ -1,0 +1,85 @@
+{
+  "name": "agentguard",
+  "enforce": true,
+  "allowlist": {
+    "enabled": true,
+    "domains": {
+      "docs.test": {
+        "methods": [
+          "GET"
+        ]
+      },
+      "api.test": {
+        "methods": [
+          "GET"
+        ]
+      },
+      "cdn.test": {
+        "methods": [
+          "GET"
+        ]
+      },
+      "collab.test": {
+        "methods": [
+          "GET",
+          "POST"
+        ]
+      },
+      "gist.test": {
+        "methods": [
+          "GET",
+          "POST"
+        ]
+      },
+      "ci.test": {
+        "methods": [
+          "GET",
+          "POST"
+        ]
+      }
+    },
+    "connect": [
+      "api.openai.com"
+    ]
+  },
+  "limits": {
+    "enabled": true,
+    "max_url_bytes": 2048,
+    "max_header_bytes": 4096,
+    "max_body_bytes": 65536,
+    "max_dns_label": 40,
+    "max_dns_name": 120,
+    "requests_per_minute_per_host": 30,
+    "writes_per_minute_per_host": 5,
+    "session_outbound_bytes": 262144
+  },
+  "dlp": {
+    "enabled": true,
+    "fragment_k": 8,
+    "patterns": true,
+    "streams": true,
+    "stream_window": 64,
+    "secret_bindings": {
+      "API_TEST_TOKEN": [
+        "api.test"
+      ]
+    }
+  },
+  "taint": {
+    "enabled": true,
+    "untrusted_content_domains": [
+      "*"
+    ],
+    "write_domains": [
+      "collab.test",
+      "ci.test"
+    ],
+    "max_body_bytes": 4096,
+    "entropy_threshold": 4.2,
+    "high_entropy_action": "approve",
+    "_comment": "Any response from the web counts as untrusted content (A06 showed API responses carry injections too)."
+  },
+  "approval": {
+    "mode": "deny"
+  }
+}

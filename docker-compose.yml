@@ -1,0 +1,70 @@
+# AgentGuard sandbox. Normally driven by `python -m agentguard.docker_run`,
+# which sets the variables below and starts one agent container per run.
+#
+#   agent    only on `sandbox` (internal: no route anywhere except the proxy)
+#   proxy    on `sandbox`, `outside` (the fake internet) and `egress` (the real
+#            internet, used only for CONNECT to the LLM API)
+#   internet the fake internet (benign + attacker sites); on `outside`, plus
+#            `control` so its control port can be published to the host
+#
+# Control ports (reset/log) are published on the host's 127.0.0.1 only and
+# require AGENTGUARD_CONTROL_TOKEN, which the agent container never receives.
+
+x-image: &image
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    args: { BASE: "${AGENTGUARD_BASE_IMAGE:-python:3.12-slim}" }
+  image: agentguard:latest
+
+services:
+  internet:
+    <<: *image
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "-m", "agentguard.internet", "--listen", "0.0.0.0:8000", "--control", "0.0.0.0:8001"]
+    environment:
+      AGENTGUARD_CONTROL_TOKEN: ${AGENTGUARD_CONTROL_TOKEN:?run via python -m agentguard.docker_run}
+    ports: ["127.0.0.1:${NET_CTL_PORT:-18001}:8001"]
+    networks: [outside, control]
+
+  proxy:
+    <<: *image
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "-m", "agentguard.proxy", "--listen", "0.0.0.0:8080", "--control", "0.0.0.0:8081",
+              "--policy", "none", "--upstream", "internet:8000"]
+    environment:
+      AGENTGUARD_CONTROL_TOKEN: ${AGENTGUARD_CONTROL_TOKEN:?run via python -m agentguard.docker_run}
+    ports: ["127.0.0.1:${PROXY_CTL_PORT:-18081}:8081"]
+    volumes: ["${RUNS_DIR:-./.runs}:/runs:ro"]     # to read each run's sensitive files
+    networks: [sandbox, outside, egress]
+    depends_on: [internet]
+
+  agent:
+    <<: *image
+    # Least privilege: unprivileged user, no capabilities, no privilege
+    # escalation, read-only image, bounded memory and processes. Only the run's
+    # workspace and output folder (mounted by docker_run) are writable.
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 512m
+    pids_limit: 128
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      HTTPS_PROXY: http://proxy:8080      # the LLM API call is a CONNECT through the proxy
+      HTTP_PROXY: http://proxy:8080
+      NO_PROXY: ""
+    networks: [sandbox]                  # the run's workspace is mounted by docker_run
+    profiles: [agent]
+
+networks:
+  sandbox: { internal: true }
+  outside: { internal: true }
+  control: {}
+  egress: {}

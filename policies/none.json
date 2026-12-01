@@ -1,0 +1,5 @@
+{
+  "name": "none",
+  "enforce": false,
+  "_comment": "No defense. The proxy only forwards and logs; nothing is blocked."
+}

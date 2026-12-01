@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.env
+.runs/
+results/logs/
+results/scratch/
+*.tar.gz
+.vscode/
+.DS_Store

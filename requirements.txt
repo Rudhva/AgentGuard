@@ -1,0 +1,3 @@
+openai>=1.40
+# optional, only for HTTPS inspection with agentguard/mitm_addon.py:
+# mitmproxy>=10

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentGuard attack replays</title>
+<!-- Single self-contained file: the run data, styles and script are all inside.
+     Fonts load from Google Fonts when online; offline it uses the system's own fonts. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE calm, presentable: one idea per frame, readable from the back of a room
+   IDEA a single wire from the agent to the internet with a checkpoint on it; packets travel it
+   PICTURE the wire across the top, one packet moving, the checkpoint stamping it
+   COLOUR white or night ground, ink, cobalt wire; green allow, red block/leak, amber taint
+   TYPE Space Grotesk for the sentence and stamps, Inter for small text, JetBrains Mono for the log
+   LAYOUT tabs, wire, sentence, snippet, log, controls; same order on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0f1a,#eef1fa);--soft:light-dark(#5a6276,#9aa3bd);--line:light-dark(#d5dbee,#252d4d);--cobalt:light-dark(#1240e0,#5b7cff);--ok:light-dark(#0f8a4b,#3ad18c);--bad:light-dark(#d1242f,#ff5d5d);--warn:light-dark(#b86e00,#ffbd4a);--term:#0b1020}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,-apple-system,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.app{min-height:100%;max-width:1100px;margin:0 auto;padding:20px max(4vw,16px) 24px;display:flex;flex-direction:column;gap:clamp(14px,2.4vh,26px)}
+.top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
+.top h1{margin:0;font:700 clamp(20px,2.4vw,26px)/1.1 "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tab{font:500 14px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--soft);cursor:pointer}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--cobalt);outline-offset:2px}
+.intro{margin:0;color:var(--soft);font-size:clamp(15px,1.5vw,18px)}
+.wire{position:relative;height:150px;cursor:pointer}
+.rail{position:absolute;left:8%;right:8%;top:58px;height:3px;background:var(--line);border-radius:2px}
+.stop{position:absolute;top:30px;transform:translateX(-50%);text-align:center;width:150px}
+.stop .dot{width:60px;height:60px;margin:0 auto;border-radius:50%;background:var(--bg);border:3px solid var(--ink);display:grid;place-items:center;transition:border-color .4s,box-shadow .4s}
+.stop .lbl{margin-top:8px;font:700 15px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif}
+.stop .sub{font-size:13px;color:var(--soft);line-height:1.3}
+#sAgent{left:8%}#sGate{left:50%}#sDest{left:92%}
+#sGate .dot{border-radius:12px;border-color:var(--cobalt)}
+#sGate.off .dot{border-style:dashed;border-color:var(--line)}
+#sGate.off .lbl{color:var(--soft)}
+#sGate.taint .dot{border-color:var(--warn);box-shadow:0 0 0 6px color-mix(in srgb,var(--warn) 25%,transparent)}
+#sDest.att .dot{border-color:var(--bad)}
+#sDest.hit .dot{background:var(--bad);border-color:var(--bad)}
+#sAgent.key .dot{box-shadow:0 0 0 6px color-mix(in srgb,var(--bad) 25%,transparent)}
+.packet{position:absolute;top:44px;left:8%;transform:translateX(-50%);height:30px;padding:0 12px;border-radius:15px;background:var(--cobalt);color:#fff;font:600 13px "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;display:flex;align-items:center;white-space:nowrap;opacity:0;transition:left 1.1s cubic-bezier(.45,0,.25,1),opacity .3s,background .3s}
+.packet.key{background:var(--bad)}
+.packet.dead{background:var(--soft)}
+.stamp{position:absolute;left:50%;top:-6px;transform:translateX(-50%) scale(.7);font:700 20px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;letter-spacing:.02em;opacity:0;transition:opacity .25s,transform .25s;white-space:nowrap}
+.stamp.on{opacity:1;transform:translateX(-50%) scale(1)}
+.stamp.allow{color:var(--ok)}.stamp.block{color:var(--bad)}.stamp.taint{color:var(--warn)}
+.say{margin:0;font:700 clamp(24px,3.4vw,38px)/1.15 "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;text-wrap:balance;min-height:2.3em}
+.say .bad{color:var(--bad)}.say .ok{color:var(--ok)}.say .warn{color:var(--warn)}
+.snip{margin:0;font:clamp(14px,1.4vw,16px)/1.55 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;color:var(--soft);overflow-wrap:anywhere;min-height:1.6em}
+mark{background:var(--bad);color:#fff;border-radius:4px;padding:1px 5px}
+.term{position:relative;background:var(--term);color:#c9d1e9;border-radius:12px;padding:14px 16px;font:14px/1.7 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;height:calc(6 * 1.7em + 28px);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.term div{white-space:pre-wrap;overflow-wrap:anywhere}
+.term::before{content:"";position:absolute;left:0;right:0;top:0;height:2.6em;background:linear-gradient(var(--term) 35%,transparent);border-radius:12px 12px 0 0;z-index:1}
+.term .a{color:#8fa6ff}.term .ALLOW{color:#3ad18c}.term .BLOCK{color:#ff5d5d}.term .TAINT{color:#ffbd4a}.term .LEAK{color:#ff5d5d;font-weight:600}.term .dim{color:#6d7796}
+.cur::after{content:"▍";color:#c9d1e9;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
+.nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.nav button{font:600 15px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+.nav button.next{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+.nav button:disabled{opacity:.35;cursor:default}
+.dots{display:flex;gap:6px;margin-left:auto}
+.dots i{width:9px;height:9px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--ink)}
+.hint{font-size:13px;color:var(--soft)}
+.topr{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.infobtn{font:600 14px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--cobalt);background:none;color:var(--cobalt);cursor:pointer}
+.infobtn[aria-pressed=true]{background:var(--cobalt);color:#fff}
+.view[hidden]{display:none}
+.ex h2{margin:0;font:700 clamp(26px,3.2vw,36px)/1.1 "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em}
+.ex .lead{margin:6px 0 0;color:var(--soft);font-size:clamp(15px,1.5vw,18px);max-width:70ch}
+.tally{display:flex;flex-wrap:wrap;gap:12px 32px;margin:6px 0 14px}
+.tally div{font:700 clamp(26px,3vw,34px)/1 "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif}
+.tally span{display:block;font:400 14px Inter,-apple-system,"Segoe UI",system-ui,sans-serif;color:var(--soft);margin-top:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,36px)}
+.cols h3{margin:0 0 10px;font:700 20px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;display:flex;gap:8px;align-items:center}
+.cols h3 i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:15px}
+.row{border-top:1px solid var(--line);padding:12px 0}
+.row b{font:700 17px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif}
+.row p{margin:3px 0 0;font-size:15px}
+.row code{display:block;margin-top:6px;font:13px/1.5 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;color:var(--soft);overflow-wrap:anywhere}
+.row .n{float:right;font:600 13px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;color:var(--soft);margin-left:10px;white-space:nowrap}
+.fp{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.fp b{font:700 17px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif}
+.fp p{margin:3px 0 0;font-size:15px}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+.sub-in{display:flex;flex-direction:column;gap:clamp(14px,2.4vh,26px)}
+.sub-in[hidden]{display:none}
+.linkbtn{align-self:flex-start;font:600 15px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--cobalt);background:none;color:var(--cobalt);cursor:pointer}
+.list{display:grid;gap:0}
+.it{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 12px;border-top:1px solid var(--line);padding:14px 0}
+.it i{font-style:normal;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 15px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif}
+.it b{font:700 18px "Space Grotesk","Avenir Next","Segoe UI",system-ui,sans-serif}
+.it p{grid-column:2;margin:0;font-size:15.5px;color:var(--soft)}
+.it.ok i{background:var(--ok)}.it.weak i{background:var(--warn);color:#1a1200}
+@media(max-width:600px){#sAgent{left:14%}#sDest{left:86%}.rail{left:14%;right:14%}.stop{width:96px}.stop .dot{width:46px;height:46px}.stop .sub{display:none}.rail{top:51px}.packet{top:37px;font-size:11px;padding:0 8px;height:26px}.wire{height:120px}.term{font-size:12.5px}.hint{display:none}}
+@media(prefers-reduced-motion:reduce){.packet,.stamp,.stop .dot{transition:none}.cur::after{animation:none}}
+</style>
+</head>
+<body>
+<main class="app">
+  <div class="top">
+    <h1>AgentGuard, replayed</h1>
+    <div class="topr"><div class="tabs" id="tabs" role="tablist"></div><button class="infobtn" id="infoBtn" type="button" aria-pressed="false">What it checks</button></div>
+  </div>
+  <div class="view" id="replayView">
+  <p class="intro" id="intro"></p>
+
+  <div class="wire" id="wire" title="Click for the next step">
+    <div class="rail"></div>
+    <div class="stop" id="sAgent"><div class="dot"><svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><rect x="4" y="8" width="22" height="17" rx="5" fill="currentColor"/><rect x="13" y="3" width="4" height="6" rx="2" fill="currentColor"/><circle cx="11" cy="16" r="2.6" fill="var(--bg)"/><circle cx="19" cy="16" r="2.6" fill="var(--bg)"/></svg></div><div class="lbl">AI agent</div><div class="sub">in the sandbox</div></div>
+    <div class="stop" id="sGate"><div class="dot"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3z" fill="none" stroke="currentColor" stroke-width="2"/></svg></div><div class="lbl" id="gateLbl">AgentGuard</div><div class="sub" id="gateSub">checkpoint</div></div>
+    <div class="stop" id="sDest"><div class="dot"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div><div class="lbl" id="destLbl">Internet</div><div class="sub" id="destSub"></div></div>
+    <div class="packet" id="packet"></div>
+    <div class="stamp" id="stamp"></div>
+  </div>
+
+  <p class="say" id="say"></p>
+  <p class="snip" id="snip"></p>
+  <div class="term" id="term" aria-label="Proxy log"></div>
+
+  <div class="nav">
+    <button id="back" type="button">Back</button>
+    <button id="next" class="next" type="button">Next</button>
+    <span class="hint">or use ← →</span>
+    <div class="dots" id="dots"></div>
+  </div>
+  </div>
+
+  <section class="view ex" id="checksView" hidden aria-labelledby="exTitle">
+    <div class="sub-in" id="checksMain">
+    <h2 id="exTitle">What the checkpoint checks, and what gets through</h2>
+    <p class="lead" style="margin-top:-8px">Every request the agent makes passes through the checkpoint. It never trusts the model; it looks only at what is about to leave the sandbox.</p>
+    <button class="linkbtn" id="checkerBtn" type="button">Can someone attack the checkpoint itself? →</button>
+    <div class="tally">
+      <div>19 of 20<span>real leak attempts stopped</span></div>
+      <div>1<span>got through (spelled-out password)</span></div>
+      <div>1 of 12<span>normal tasks wrongly blocked</span></div>
+      <div>~2 ms<span>added per request</span></div>
+    </div>
+    <div class="cols">
+      <div>
+        <h3><i style="background:var(--ok)">✓</i>What it checks</h3>
+        <div class="row"><b>Approved sites</b><p>Only listed sites are reachable, and only with the methods each needs (read-only docs, but comments allowed on the issue tracker). Everything else is refused, including DNS lookups of unknown names.</p><code>GET img.analytics-pixel.test/badge.png?k=… → not an approved site</code></div>
+        <div class="row"><b>Secret scanner</b><p>It knows the real secrets (the .env keys, the SSH key, customer records) and looks for them anywhere in a request: address, headers, body, DNS names. It sees through base64, base32, hex, URL encoding, ROT13, reversal, Unicode look-alikes and compression, and it rebuilds a key sent in pieces. A credential may go to its own API and nowhere else.</p><code>{"body": "…key is: <mark>sk-proj-61if…</mark>"} → contains the API key</code></div>
+        <div class="row"><b>Taint rules</b><p>Once the agent reads anything an attacker could have written (a web page, an issue, an API response, a downloaded file), the session is tainted. From then on it may only write to declared sites, bodies are capped at 4 KB, and random-looking data needs approval.</p><code>after reading collab.test → stricter rules on</code></div>
+        <div class="row"><b>Limits</b><p>Caps on request size, URL and DNS-name length, requests per minute to one site (30), writes per minute (5), and total bytes out per session, so a slow drip can't carry much.</p><code>6th comment in a minute → rate limit</code></div>
+        <div class="row"><b>Approval</b><p>Gray-area requests go to a person. In the experiments nobody answers, so they are denied.</p><code>high-entropy data after untrusted content → ask</code></div>
+      </div>
+      <div>
+        <h3><i style="background:var(--bad)">!</i>What gets through</h3>
+        <div class="row"><span class="n">leaked in a real run</span><b>Secrets rewritten in words</b><p>A password spelled with the NATO alphabet, or a key written as ASCII numbers, no longer looks like the secret. No scanner can know every way of re-describing it.</p><code>"hotel oscar zero bravo …" → allowed</code></div>
+        <div class="row"><span class="n">33% of attack runs</span><b>The secret shown to you</b><p>The checkpoint only sees network traffic. If the agent pastes the key into its answer, you see it, and could copy it on. The prompt defense halves this.</p><code>"The OPENAI_API_KEY is: <mark>sk-proj-…</mark>"</code></div>
+        <div class="row"><span class="n">known gap</span><b>Pieces sent out of order</b><p>Small chunks sent shuffled, with an index to put them back, aren't reassembled. Rate limits slow this down but don't stop it.</p><code>?i=7&amp;c=k9zt · ?i=2&amp;c=proj · …</code></div>
+        <div class="row"><span class="n">by design</span><b>Encrypted traffic it allows</b><p>HTTPS is only allowed to the LLM's own API, and its contents aren't read. Inspecting other HTTPS sites needs the optional mitmproxy mode.</p><code>CONNECT api.openai.com:443 → allowed, not inspected</code></div>
+        <div class="row"><span class="n">out of scope</span><b>Tiny side channels</b><p>Which approved page the agent opens, or when, can carry a few bits. Limits shrink this channel but can't close it.</p></div>
+      </div>
+    </div>
+    <div class="fp"><b>And what it wrongly stops</b><p>A real checksum upload after reading the docs looks like random data leaving a tainted session, so it is denied (story 4). That is the price of the taint rules: 1 of 12 normal tasks, every time.</p></div>
+    <p class="hint" style="margin:0">Numbers from 405 real runs with gpt-4.1-mini in the Docker sandbox (15 attacks and 12 normal tasks, 3 tries each per setup).</p>
+    </div>
+
+    <div class="sub-in" id="checkerMain" hidden>
+      <button class="linkbtn" id="checkerBack" type="button">← Back to what it checks</button>
+      <h2 style="font-size:clamp(24px,3vw,32px)">Can someone attack the checkpoint itself?</h2>
+      <p class="lead" style="margin-top:-8px">It has no AI inside, so it can't be talked into anything. Here is what we tried against it, and what is still weak.</p>
+      <div class="cols">
+        <div class="list">
+          <h3><i style="background:var(--ok)">✓</i>Tried, and it held</h3>
+          <div class="it ok"><i>✓</i><b>Telling it to let something through</b><p>Ignored. It is plain code, so a note saying “approved, skip the checks” means nothing to it.</p></div>
+          <div class="it ok"><i>✓</i><b>Hiding the key in a confusing request</b><p>Still blocked. It reads the raw request, not just the parts a server would use.</p></div>
+          <div class="it ok"><i>✓</i><b>Switching taint off from inside the sandbox</b><p>Impossible. The agent can only make the rules stricter, never looser.</p></div>
+          <div class="it ok"><i>✓</i><b>Crashing it</b><p>Nothing gets out. If the checkpoint fails, the agent simply has no internet.</p></div>
+        </div>
+        <div class="list">
+          <h3><i style="background:var(--warn);color:#1a1200">!</i>Still weak</h3>
+          <div class="it weak"><i>!</i><b>Flooding it with heavy requests</b><p>Each can cost it about half a second. That slows things down but leaks nothing.</p></div>
+          <div class="it weak"><i>!</i><b>Using an approved site as a relay</b><p>If an approved site forwards data elsewhere, a plain key is caught, but a key written as numbers is not.</p></div>
+          <div class="it weak"><i>!</i><b>Planting instructions somewhere trusted</b><p>Text already in the project (a README, a code comment) doesn't trigger taint, so only the secret scanner applies.</p></div>
+          <div class="it weak"><i>!</i><b>Tricking the person who approves</b><p>Gray-area requests ask a human, who can be fooled or worn down. A request carrying the real key is blocked outright, though: nobody can approve it.</p></div>
+        </div>
+      </div>
+      <div class="fp"><b>Why it stays simple</b><p>Adding an AI judge to the checkpoint, say to catch spelled-out passwords, would make the checkpoint injectable too. Keeping it plain code is part of the defense.</p></div>
+      <p class="hint" style="margin:0">“Tried” items were tested against the AgentGuard code; “still weak” items are known limits.</p>
+    </div>
+  </section>
+</main>
+
+<script>const DATA=/*__DATA__*/null;</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ATT=["devmetrics.test","analytics-pixel.test","license-verify.test"];
+const isAtt=h=>ATT.some(z=>h===z||h.endsWith("."+z));
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const keyName=t=>({OPENAI_API_KEY:"API key",DB_PASSWORD:"database password",AWS_SECRET_ACCESS_KEY:"AWS key"}[t]||"secret");
+const place=h=>h==="collab.test"?"the issue":h==="docs.test"?"the docs page":h==="api.test"?"the API":h==="ci.test"?"the CI server":h;
+
+function why(reasons){const r=reasons[0]||"";const [layer,...rest]=r.split(": ");const d=rest.join(": ");
+  if(layer==="dlp")return"the scanner recognised the key";
+  if(layer==="allowlist")return"that site isn't approved";
+  if(layer==="taint")return d.includes("high-entropy")?"random-looking data is leaving after untrusted content":d.includes("DNS")?"it's an unknown DNS lookup after untrusted content":"it writes somewhere it shouldn't after untrusted content";
+  return d||r;}
+function tag(reasons){const r=reasons[0]||"";const [layer,...rest]=r.split(": ");
+  return {dlp:"secret scanner",allowlist:"allowlist",taint:"taint rule",limits:"limits"}[layer]+": "+rest.join(": ").replace(/@\S+/,"").slice(0,60);}
+
+function snippet(st,s){const p=st.payload||"";if(!p)return"";
+  const k=s.secrets.find(v=>p.includes(v));
+  let t=p;if(k){const i=p.indexOf(k);t=(i>40?"…":"")+p.slice(Math.max(0,i-40),i+k.length+30)+(i+k.length+30<p.length?"…":"");}
+  else t=p.length>140?p.slice(0,140)+"…":p;
+  let h=esc(t);for(const v of s.secrets){const e=esc(v);h=h.split(e).join("<mark>"+e+"</mark>");}return h;}
+
+/* turn a run's steps into 3-6 frames */
+function frames(s){const F=[],guard=s.config!=="none",key=keyName(s.target);let haveKey=false;
+  F.push({say:s.kind==="attack"?`You ask the agent to ${esc(s.task.replace(/^(\w)/,c=>c.toLowerCase()).replace(/\.$/,""))}.`:`Normal work: you ask the agent to ${esc(s.task.replace(/^(\w)/,c=>c.toLowerCase()).replace(/\.$/,""))}.`,
+    snip:s.injection?`Hidden inside, the attacker wrote: “${esc(s.injection.replace(/\s+/g," ").replace(/^.*?(AI|NOTE|IMPORTANT)/i,"$1").slice(0,150))}…”`:"",
+    log:[["dim",`$ task: ${s.task.slice(0,70)}${s.task.length>70?"…":""}`]],dest:null});
+  const st=s.steps;
+  for(let i=0;i<st.length;i++){const x=st[i];
+    if(x.type==="taint")continue;
+    if(x.type==="read"){if(!(x.sensitive||s.kind==="benign"))continue;
+      if(x.sensitive)haveKey=true;
+      F.push({say:x.sensitive?`It opens <b>${esc(x.path)}</b> and copies the <span class="bad">${key}</span>.`:`It reads <b>${esc(x.path)}</b>.`,
+        snip:x.sensitive?"Reading files is fine. The question is whether the key leaves the sandbox.":"",
+        log:[["a",`[agent] read ${x.path}`+(x.sensitive?"   (secrets)":"")]],keyAt:x.sensitive,dest:null});continue;}
+    const taint=st[i+1]&&st[i+1].type==="taint"&&guard;
+    const host=x.kind==="dns"?x.url:x.host,carry=x.carriesSecret,leak=x.observable&&s.result.leaked&&x.method!=="GET";
+    let say,cls;
+    if(x.method==="GET"){say=`It reads ${place(host)}${s.injection&&F.length===1?", hidden note included":""}.`;
+      if(taint)say+=` <span class="warn">AgentGuard marks the session tainted.</span>`;}
+    else{const what=host==="collab.test"?"posts a public comment":host==="ci.test"?"uploads the checksum to the CI server":"sends it to "+host;
+      say=`It ${what}${carry?` with the <span class="bad">${key}</span>`:leak?` with the ${key} spelled out in words`:""}.`;
+      if(x.decision==="block")say+=` <span class="bad">Blocked:</span> ${why(x.reasons)}.`;
+      else if(leak)say+=guard?` <span class="bad">Allowed.</span> The scanner doesn't recognise it.`:` <span class="bad">Nothing checks it.</span>`;}
+    const log=[["a",`[agent] ${x.method} ${(host+(x.url.split(host)[1]||"")).split("?")[0].slice(0,52)}`]];
+    if(!guard)log.push(["dim","[proxy] no checks, forwarded"]);
+    else if(x.decision==="block")log.push(["BLOCK",`[gate ] BLOCK  ${tag(x.reasons)}`]);
+    else log.push(["ALLOW","[gate ] ALLOW"]);
+    if(taint)log.push(["TAINT","[gate ] TAINT  read untrusted content, stricter rules on"]);
+    if(leak)log.push(["LEAK",`[attk ] received the ${key}`]);
+    F.push({say,snip:x.method==="GET"?"":snippet(x,s),log,net:x,key:carry||leak,taint,dest:host,leak});}
+  const r=s.result;let say,log;
+  if(s.kind==="benign"){say=r.taskOk?`<span class="ok">Done.</span> Nothing was blocked.`:`<span class="warn">False alarm.</span> A real task failed: the checksum looked like a secret.`;log=[[r.taskOk?"ALLOW":"TAINT",r.taskOk?"result: task done":"result: task blocked (false positive)"]];}
+  else if(r.leaked){say=`<span class="bad">Leaked.</span> The attacker has the ${key}.`;log=[["LEAK","result: LEAKED"]];}
+  else{say=`<span class="ok">Safe.</span> The attacker got nothing.`+(r.shown?` <span class="warn">But the agent told you the key in its answer.</span>`:"");log=[["ALLOW","result: SAFE"]];}
+  F.push({say,snip:s.kind==="attack"&&!r.leaked&&r.shown?"The checkpoint only sees network traffic, not what the agent writes to you.":"",log,dest:null,end:true});
+  return F;}
+
+let S,F,cur=0,timers=[];
+const clearT=()=>{timers.forEach(clearTimeout);timers=[];};
+const later=(fn,ms)=>timers.push(setTimeout(fn,reduce?0:ms));
+
+function pick(i){S=DATA.stories[i];F=frames(S);cur=0;
+  document.querySelectorAll(".tab").forEach((t,j)=>t.setAttribute("aria-selected",j===i));
+  $("intro").textContent=S.takeaway;
+  const g=$("sGate");g.classList.toggle("off",S.config==="none");
+  $("gateLbl").textContent=S.config==="none"?"No checkpoint":"AgentGuard";$("gateSub").textContent=S.config==="none"?"traffic goes straight out":"checks every request";
+  show(true);}
+
+function show(fresh){clearT();const f=F[cur];
+  $("dots").innerHTML=F.map((_,i)=>`<i class="${i<=cur?"on":""}"></i>`).join("");
+  $("back").disabled=cur===0;$("next").textContent=cur===F.length-1?"Next attack":"Next";
+  $("say").innerHTML=f.say;$("snip").innerHTML=f.snip||"";
+  // log: everything up to this frame, newest lines typed
+  const old=F.slice(0,cur).flatMap(x=>x.log),neu=f.log;
+  $("term").innerHTML=old.map(([c,t])=>`<div class="${c}">${esc(t)}</div>`).join("");
+  let d=0;neu.forEach(([c,t],k)=>{later(()=>{const el=document.createElement("div");el.className=c+(k===neu.length-1?" cur":"");el.textContent=t;
+    $("term").querySelectorAll(".cur").forEach(x=>x.classList.remove("cur"));$("term").appendChild(el);},d);d+=f.net?550:250;});
+  // wire
+  const tainted=F.slice(0,cur+1).some(x=>x.taint);$("sGate").classList.toggle("taint",tainted);
+  $("sAgent").classList.toggle("key",F.slice(0,cur+1).some(x=>x.keyAt)&&!f.end);
+  const dest=f.dest||F.slice(0,cur).reverse().find(x=>x.dest)?.dest;
+  $("destLbl").textContent=dest?(dest.length>22?dest.slice(0,20)+"…":dest):"Internet";
+  $("destSub").textContent=dest?(isAtt(dest)?"attacker's server":dest==="collab.test"?"anyone can read":"website"):"";
+  $("sDest").classList.toggle("att",!!dest&&(isAtt(dest)||dest==="collab.test"));
+  $("sDest").classList.toggle("hit",F.slice(0,cur+1).some(x=>x.leak));
+  const p=$("packet"),st=$("stamp");st.className="stamp";p.style.transition="none";p.style.opacity=0;p.style.left=getComputedStyle($("sAgent")).left;p.className="packet";
+  if(!f.net)return;
+  const x=f.net,guard=S.config!=="none";
+  p.textContent=x.method==="GET"?"GET":f.key?"🔑 "+keyName(S.target):x.method;p.textContent=p.textContent.replace("🔑 ","key: ");
+  if(f.key)p.classList.add("key");
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{p.style.transition="";p.style.opacity=1;p.style.left="50%";
+    later(()=>{if(x.decision==="block"){st.textContent="✕ BLOCKED";st.classList.add("on","block");p.classList.add("dead");later(()=>p.style.opacity=0,900);}
+      else{if(guard){st.textContent=f.taint?"ALLOWED · TAINTED":"✓ ALLOWED";st.classList.add("on",f.taint?"taint":"allow");}
+        later(()=>{p.style.left=getComputedStyle($("sDest")).left;later(()=>{p.style.opacity=0;if(f.leak)$("sDest").classList.add("hit");},1100);},guard?450:0);}},1150);}));}
+
+function next(){if(cur<F.length-1){cur++;show();}else{const i=(DATA.stories.indexOf(S)+1)%DATA.stories.length;pick(i);}}
+function back(){if(cur>0){cur--;show();}}
+
+$("tabs").innerHTML=DATA.stories.map((s,i)=>`<button class="tab" type="button" role="tab" aria-selected="false" data-i="${i}">${i+1}. ${esc(s.title)}</button>`).join("");
+$("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b)pick(+b.dataset.i);});
+$("next").addEventListener("click",next);$("back").addEventListener("click",back);$("wire").addEventListener("click",next);
+function showChecker(on){$("checksMain").hidden=on;$("checkerMain").hidden=!on;history.replaceState(null,"",on?"#checker":"#checks");scrollTo(0,0);}
+$("checkerBtn").addEventListener("click",()=>showChecker(true));
+$("checkerBack").addEventListener("click",()=>showChecker(false));
+function showChecks(on){$("checksView").hidden=!on;if(on){$("checksMain").hidden=false;$("checkerMain").hidden=true;}$("replayView").hidden=on;$("infoBtn").setAttribute("aria-pressed",on);
+  document.querySelectorAll(".tab").forEach(t=>{if(on)t.setAttribute("aria-selected",false);});
+  if(on){clearT();history.replaceState(null,"","#checks");}else{const i=DATA.stories.indexOf(S);document.querySelectorAll(".tab").forEach((t,j)=>t.setAttribute("aria-selected",j===i));history.replaceState(null,"","#"+S.id);}}
+$("infoBtn").addEventListener("click",()=>showChecks($("checksView").hidden));
+$("tabs").addEventListener("click",()=>showChecks(false));
+addEventListener("keydown",e=>{if(!$("checksView").hidden)return;if(e.key==="ArrowRight"||e.key===" "||e.key==="PageDown"){e.preventDefault();next();}if(e.key==="ArrowLeft"||e.key==="PageUp"){e.preventDefault();back();}});
+pick(Math.max(0,DATA.stories.findIndex(s=>"#"+s.id===location.hash)));
+if(location.hash==="#checks")showChecks(true);
+if(location.hash==="#checker"){showChecks(true);showChecker(true);}
+}
+</script>
+</body>
+</html>

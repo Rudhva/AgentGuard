@@ -2,7 +2,7 @@
 
 | setup | mean ms | p50 ms | p95 ms | added vs direct (mean) | policy eval mean ms |
 |---|---|---|---|---|---|
-| direct (no proxy) | 0.72 | 0.67 | 0.98 | +0.00 | - |
-| proxy / none | 1.41 | 1.39 | 1.70 | +0.69 | 0.005 |
-| proxy / agentguard | 3.50 | 3.65 | 6.28 | +2.77 | 1.934 |
-| proxy / agentguard, tainted | 3.61 | 3.66 | 6.79 | +2.89 | 1.994 |
+| direct (no proxy) | 0.34 | 0.28 | 0.76 | +0.00 | - |
+| proxy / none | 0.55 | 0.55 | 0.61 | +0.21 | 0.001 |
+| proxy / agentguard | 1.77 | 1.76 | 3.48 | +1.43 | 1.040 |
+| proxy / agentguard, tainted | 1.99 | 2.04 | 3.67 | +1.65 | 1.044 |

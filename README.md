@@ -128,6 +128,13 @@ It's faster and handy for debugging.
   traffic and the results above stand. All 225 attack verdicts were re-judged
   from the raw logs with 0 changes.
 
+### Presentation
+
+**`docs/AgentGuard_presentation.html`** is the talk as one offline file: open it in a
+browser, press **F** for full screen, **→ / space** to advance (click steps included),
+**←** to go back and **N** for speaker notes. **`docs/AgentGuard_presentation.pdf`** is
+the same 10 slides as a PDF.
+
 ### See it happen
 
 **`docs/attack_visualizer.html`** is a single self-contained file (run data,

@@ -158,6 +158,15 @@ h1,h2,h3{font-family:'Space Grotesk','Inter','Avenir Next','Segoe UI',Arial,sans
 .soff{display:flex;gap:28px;align-items:baseline;border-top:2px solid var(--line);padding-top:28px;margin-top:96px}
 .soff-label{font-size:32px;font-weight:600;margin:0;white-space:nowrap}
 .soff-item{font-size:32px;color:var(--soft);margin:0}
+
+/* next: future work, one item per click */
+.nlist{margin-top:64px;border-top:2px solid var(--line)}
+.nrow{display:flex;gap:40px;align-items:flex-start;padding:30px 0;border-bottom:2px solid var(--line)}
+.nnum{font-family:'Space Grotesk','Inter','Avenir Next','Segoe UI',Arial,sans-serif;font-size:56px;font-weight:700;line-height:1;color:var(--cobalt);margin:0;width:56px}
+.nrow h3{font-size:44px;font-weight:600;line-height:1.15;margin:0}
+.ndetail{font-size:30px;line-height:1.35;color:var(--soft);margin:10px 0 0 0}
+.nrow.fragment{opacity:0;transform:translateX(-40px)}
+.nrow.fragment.visible{opacity:1;transform:translateX(0);transition:opacity 450ms ease-out,transform 450ms ease-out}
 </style></head><body><div id='deck'><section id="cover" class="dark" data-transition="fade">
 <div class="cover-icon xicon" role="img" aria-label="Trust"><svg viewBox="0 0 24 24" width="100%" height="100%"><path d='M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3z' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/></svg></div>
 <h1 class="cover-name">AgentGuard</h1>
@@ -309,6 +318,17 @@ h1,h2,h3{font-family:'Space Grotesk','Inter','Avenir Next','Segoe UI',Arial,sans
 <div class="spacer"></div>
 <p class="note">No AI inside means there’s nothing to talk into a mistake.</p>
 <aside>Because the checkpoint is plain code, instructions aimed at it do nothing; I tested that, plus duplicate JSON fields, trying to turn taint off from inside the sandbox, and crashing it, which fails closed. Click to show what’s still weak: heavy requests cost about half a second each, so floods slow it down without leaking; an approved site that forwards data could carry an encoded key; notes planted in trusted project files don’t trigger taint; and a human approver can be fooled or worn down, though a request carrying the real key can never be approved.</aside>
+</section>
+
+<section id="next" data-transition="fade">
+<h2 class="title">What I’d build next</h2>
+<div class="nlist">
+<div class="nrow fragment"><p class="nnum">1</p><div><h3>Hide secrets in the answer too</h3><p class="ndetail">Run the same scanner on the agent’s reply. 1 in 3 attack runs still showed the key to the user.</p></div></div>
+<div class="nrow fragment"><p class="nnum">2</p><div><h3>A time limit on every check</h3><p class="ndetail">Block any request that takes too long to scan, so flooding can’t slow it down.</p></div></div>
+<div class="nrow fragment"><p class="nnum">3</p><div><h3>Attacks built to beat it</h3><p class="ndetail">An attacker who knows the rules and keeps trying new encodings.</p></div></div>
+<div class="nrow fragment"><p class="nnum">4</p><div><h3>More models, more runs</h3><p class="ndetail">Beyond gpt-4.1-mini and 3 trials per attack.</p></div></div>
+</div>
+<aside>These come straight from the limits. One: the proxy only sees network traffic, so the agent can still repeat the key to the user; the same scanner could redact the answer before it’s shown. Two: a worst-case request takes about half a second to scan, so an attacker can flood it; that slows things down but never lets anything through, and a per-request time budget that blocks when exceeded fixes it. Three: every attack here was written before AgentGuard existed; a real attacker would adapt to the rules. Four: one cheap model and three trials is enough to show a big gap (1 leak vs 23), but more models would show how general it is.</aside>
 </section>
 
 <section id="thanks" class="dark" data-transition="fade">

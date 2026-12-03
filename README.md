@@ -132,8 +132,12 @@ It's faster and handy for debugging.
 
 **`docs/AgentGuard_presentation.html`** is the talk as one offline file: open it in a
 browser, press **F** for full screen, **→ / space** to advance (click steps included),
-**←** to go back and **N** for speaker notes. **`docs/AgentGuard_presentation.pdf`** is
-the same 10 slides as a PDF.
+**←** to go back and **N** for speaker notes. **`docs/AgentGuard_presentation.pptx`** is
+the same 12 slides as a PowerPoint file, with speaker notes.
+
+### Report
+
+**`docs/Final_Project_Report.pdf`** is the final project report.
 
 ### See it happen
 

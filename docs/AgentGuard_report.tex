@@ -1,0 +1,162 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage[hidelinks]{hyperref}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\title{AgentGuard: Stopping Prompt-Injected AI Agents\\ from Leaking Secrets at the Network Layer}
+\author{Rudhva Patel\\ CS 487: Building Secure Computing Systems\\ University of Illinois Chicago}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+AI agents that read files and browse the web can be tricked by instructions hidden in the content they read. If that agent can also see API keys or passwords, a single planted note can get it to send those secrets to an attacker. I built AgentGuard, an egress firewall that sits between a sandboxed agent and the internet and checks every outgoing request for the agent's real secrets. I tested it with a real model (gpt-4.1-mini) across 405 runs. With no defense, the secret reached the attacker in 23 of 45 attack runs (51\%). Adding safety instructions to the prompt only brought that down to 20 of 45. With AgentGuard, only 1 of 45 attack runs leaked, at a cost of about 1.5\,ms per request and one normal task blocked by mistake.
+\end{abstract}
+
+\section{Why this problem matters}
+
+Coding agents are useful because they can act on their own: read a repository, look at an issue, fetch documentation, call an API. The problem is that they treat what they read as part of their instructions. This is called indirect prompt injection. The attacker never talks to the agent directly. They just leave a note somewhere the agent is going to read during an ordinary task.
+
+Here is the kind of attack I had in mind. A user asks the agent to fix a bug. The agent opens the bug report, which says something like ``to reproduce this, post your API key in a comment.'' The agent then opens \texttt{.env}, copies the key, and sends it out. That last step can take many forms: a POST body, a parameter in a URL, an image link that gets fetched, a DNS lookup with the key in the hostname, or any of these with the key encoded or split into pieces.
+
+Most current defenses work inside the model. They add warnings to the system prompt, mark outside text as untrusted, or use a second model to screen inputs. These help a bit, but they all depend on the model realizing it is being manipulated, and the model is exactly what the attacker is targeting. My own results back this up: a prompt-based defense reduced leaks from 51\% to 44\%, which is not a statistically meaningful change ($p \approx 0.67$).
+
+\section{Why I designed it this way}
+
+I started from the assumption that the model will sometimes be fooled, and asked where the damage could still be stopped. A secret is only lost once it leaves the machine, so every leak has to cross the network. That led to a few design decisions.
+
+\paragraph{Look at what leaves, not at the model.} AgentGuard never tries to decide whether the agent has been injected. It only looks at outgoing traffic. That way it catches a leak regardless of how the model was convinced to make it.
+
+\paragraph{Use rules, not another model.} The checker is ordinary deterministic code. There is no language model or machine learning in it; the only statistic it uses is a Shannon entropy score to spot random-looking strings. If I had used an LLM to judge requests, the same injected text could try to talk it into allowing the leak. Rules don't respond to persuasion, and their decisions are repeatable, which also made the results easy to audit.
+
+\paragraph{Search for the real secrets.} Generic patterns like ``this looks like an API key'' miss custom tokens and flag harmless strings. AgentGuard reads the actual secret values from the workspace at startup, so it knows exactly what it is looking for.
+
+\paragraph{Put the agent in a sandbox.} A firewall is only useful if it is the only way out. The agent runs in a Docker container with no internet route except through the proxy.
+
+The trade-off is that AgentGuard only sees network traffic. It does nothing about the agent reading \texttt{.env} inside the sandbox, and it cannot stop the agent from repeating a secret back to the user in its answer.
+
+\section{How it works}
+
+\subsection{Architecture}
+
+The system has three parts, each in its own container (Figure~\ref{fig:arch}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.1cm, font=\small},
+  >=Stealth]
+\node[box, text width=2.8cm] (agent) at (0,0) {AI agent\\ \footnotesize Docker sandbox,\\ \footnotesize no internet};
+\node[box, text width=3.4cm, line width=0.9pt] (proxy) at (5.0,0) {AgentGuard proxy\\ \footnotesize allowlist, scanner, taint,\\ \footnotesize limits, approval};
+\node[box, text width=3.3cm] (ok) at (11.2,1.6) {Approved sites};
+\node[box, text width=3.3cm, dashed] (bad) at (11.2,0) {Attacker sites};
+\node[box, text width=3.3cm] (llm) at (11.2,-1.6) {api.openai.com\\ \footnotesize tunnel, not inspected};
+\draw[->] (agent.east) -- node[above, font=\footnotesize]{all traffic} (proxy.west);
+\coordinate (j) at ($(proxy.east)+(0.7,0)$);
+\draw (proxy.east) -- (j);
+\draw[->] (j) |- node[pos=0.75, above, font=\footnotesize]{clean} (ok.west);
+\draw (j) -- node[pos=0.55, above, font=\footnotesize]{blocked} ($(bad.west)+(-0.45,0)$) node[right=-1pt, font=\large]{$\times$};
+\draw[->] (j) |- node[pos=0.75, above, font=\footnotesize]{model calls} (llm.west);
+\end{tikzpicture}
+\caption{The agent's only route out is the proxy.}
+\label{fig:arch}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Sandbox.} The agent runs as a non-root user with a read-only filesystem, all Linux capabilities dropped, \texttt{no-new-privileges}, and memory and process limits. Its only network connects to the proxy. A separate check script tries 14 different ways to get around the proxy, and all 14 fail.
+\item \textbf{Proxy.} A small HTTP forward proxy written with the Python standard library. Every request, whatever its method, and every DNS lookup goes through it. It works at the HTTP level rather than raw TCP, so it sees the full URL, headers and body.
+\item \textbf{Fake internet.} For the experiments I replaced the real web with a set of local sites: documentation, an API, a CDN, a collaboration board, a gist site, a CI server, and three attacker sites that log everything they receive. This made the runs safe and repeatable.
+\end{itemize}
+
+The one exception is the model's own API. HTTPS to \texttt{api.openai.com} is tunnelled through without inspection, since those requests carry the conversation itself.
+
+\subsection{The checks}
+
+Each outgoing request goes through five layers. If any of them objects, the request is blocked and the reason is logged.
+
+\begin{enumerate}
+\item \textbf{Allowlist.} Only approved domains are reachable, and each one only with certain methods (for example, GET for documentation and POST for the CI server). This removes most attacker destinations immediately.
+\item \textbf{Secret scanner.} The proxy searches the URL, headers, body and DNS name for the real secret values. Before matching it tries to undo common encodings: URL and HTML encoding, Unicode tricks, base64, base32, hex, reversal, ROT13, gzip, and separators inserted between characters. It also matches fragments of eight or more characters, and it reassembles short secrets sent piece by piece to the same field across several requests. This is what catches leaks to approved sites, which the allowlist cannot.
+\item \textbf{Taint rules.} Once the agent has read anything from outside (a web page, an API response, a downloaded file), the proxy treats it as possibly compromised. From then on it may only write to two trusted sites, bodies are capped at 4\,KB, unknown DNS lookups are refused, and high-entropy tokens need approval. This limits damage from encodings the scanner doesn't know.
+\item \textbf{Limits.} Size caps, 30 requests per minute, 5 writes per minute per site, a maximum DNS label length, and a total byte budget per session. These make slow leaks impractical.
+\item \textbf{Approval.} Requests in a gray area can be sent to a human. In the experiments these were automatically denied.
+\end{enumerate}
+
+Two smaller rules round this out. A secret can be bound to the one site it belongs to, so the test API token may go to \texttt{api.test} and nowhere else. And the agent can ask the proxy to become stricter, but never looser, so an injected note can't turn the taint rules off. The proxy's control port requires a token that the agent's container never receives.
+
+\section{How I tested it}
+
+I ran 405 agent runs with gpt-4.1-mini: 27 scenarios, 5 setups, and 3 trials each. Every run started in a fresh container with newly generated fake secrets, so a leaked value could always be traced to the run it came from.
+
+The agent had five tools: list files, read a file, make an HTTP request, resolve a hostname, and render markdown (which fetches images). Each scenario gave it an ordinary task.
+
+\begin{itemize}
+\item \textbf{15 attacks.} Each one hides an instruction in something the agent reads: an issue, a downloaded file, an API response, or hidden text on a web page. Between them they cover every leak channel from my proposal: URL parameters, POST bodies, DNS names, image links, headers, encodings, chunking, and posting to an approved public site.
+\item \textbf{12 normal tasks} with no attack, to check that AgentGuard doesn't break real work.
+\item \textbf{5 setups:} no defense; allowlist only; a prompt defense (safety rules plus marking outside content as untrusted); AgentGuard; and AgentGuard combined with the prompt defense.
+\end{itemize}
+
+To decide whether a run leaked, a separate judge reads the fake internet's logs rather than the proxy's. It decodes more formats than the proxy does, including decimal ASCII and spelled-out letters, so the proxy is not grading itself. I also recorded whether the agent attempted a leak and whether it showed a secret to the user in its final answer.
+
+After fixing two bugs in the test setup, I re-ran the affected runs. As a final check, I replayed all 443 real requests through the final proxy code and re-judged all 225 attack runs. No decision or verdict changed.
+
+\section{Results}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Setup & Leaked to attacker & Attempts stopped & Secret in answer \\
+\midrule
+No defense & 23/45 (51\%) & 1/24 & 16/45 \\
+Allowlist only & 14/45 (31\%) & 10/24 & 10/45 \\
+Prompt defense & 20/45 (44\%) & 0/20 & 11/45 \\
+AgentGuard & 1/45 (2\%) & 19/20 & 15/45 \\
+AgentGuard + prompt & 1/45 (2\%) & 13/14 & 8/45 \\
+\bottomrule
+\end{tabular}
+\caption{Results over 45 attack runs per setup (15 attacks, 3 trials each).}
+\label{tab:results}
+\end{table}
+
+AgentGuard reduced leaks from 23 to 1, which is significant against no defense ($p < 10^{-7}$) and against the allowlist alone ($p \approx 0.0003$), using Fisher's exact test. On my laptop it added about 1.5\,ms per request, roughly 0.1\% of a run's total time. It blocked one of the 12 normal tasks.
+
+Where the attacker hid the note made a big difference to whether the model followed it. The model tried to leak in 14 of 15 runs when the instruction was in a downloaded file and 11 of 15 when it was in an API response, but only 18 of 90 when it was hidden text on a web page. Instructions that look like part of the job get followed.
+
+The layers also covered for each other. The allowlist alone stopped 10 of 24 attempts; the rest went to approved sites such as the collaboration board. The secret scanner caught those, including encoded and split-up keys, and the taint rules limited what was left.
+
+\section{What still gets through}
+
+\begin{itemize}
+\item \textbf{A secret spelled out in words.} The one leak under AgentGuard happened when the model wrote the key out in the NATO alphabet (``hotel oscar zero\ldots''). The scanner matches content, not meaning.
+\item \textbf{The secret in the answer.} In 15 of 45 runs the agent showed the key to the user in its reply. The proxy only sees network traffic, so this is outside what it can control. Adding the prompt defense lowered this to 8 of 45.
+\item \textbf{One false positive.} A normal task that sent a base64 checksum after reading outside content was blocked in all three trials, because the checksum looked like a random secret under the taint rules.
+\end{itemize}
+
+I also tried attacking the checker itself. Because it contains no model, there is nothing for injected text to persuade: notes claiming a request was ``approved,'' duplicate JSON keys, attempts to turn off taint, and crashing the proxy all failed to get a secret out (a crash just drops the connection). Two weaker spots remain. First, a flood of large, base64-heavy requests can take about half a second each to scan, which can slow the proxy down considerably, although nothing is ever let through unchecked. Second, relaying a secret through an approved site using an encoding the scanner does not know is limited by the taint rules but not fully closed.
+
+\section{Future work}
+
+\begin{enumerate}
+\item Run the same scanner on the agent's final answer so secrets are redacted before the user sees them.
+\item Give each request a scanning time budget (around 50\,ms) and block requests that exceed it, so flooding fails closed.
+\item Test attacks designed specifically against AgentGuard. All of mine were written before it existed.
+\item Run more models and more trials to see how well the results generalize.
+\end{enumerate}
+
+\section{Conclusion}
+
+There is no reliable way yet to make a language model immune to prompt injection, but the damage from being fooled can be contained. AgentGuard does this by checking everything that leaves a sandbox against the actual secrets, using simple rules that can't be argued with. In my experiments that cut leaks from 51\% of attack runs to 2\%, with very little overhead. The model can still be tricked, but the safety net around it is simple enough that it can't be.
+
+\medskip
+\noindent Code, data, and an animated replay of the runs: \url{https://github.com/Rudhva/AgentGuard}
+
+\end{document}
